@@ -102,6 +102,7 @@ from lerobot.teleoperators.keyboard.teleop_keyboard import KeyboardTeleop
 from lerobot.utils.control_utils import (
     init_keyboard_listener,
     is_headless,
+    poll_headless_command,
     predict_action,
     sanity_check_dataset_name,
     sanity_check_dataset_robot_compatibility,
@@ -110,9 +111,16 @@ from lerobot.utils.robot_utils import busy_wait
 from lerobot.utils.utils import (
     get_safe_torch_device,
     init_logging,
-    log_say,
+    say,
 )
 from lerobot.utils.visualization_utils import _init_rerun, log_rerun_data
+from termcolor import colored
+
+
+def log_state(text: str, color: str, play_sounds: bool = True, blocking: bool = False):
+    logging.info(colored(text, color))
+    if play_sounds:
+        say(text, blocking)
 
 
 @dataclass
@@ -234,6 +242,11 @@ def record_loop(
             events["exit_early"] = False
             break
 
+        poll_headless_command(events)
+        if events["exit_early"]:
+            events["exit_early"] = False
+            break
+
         observation = robot.get_observation()
 
         if policy is not None or dataset is not None:
@@ -340,7 +353,7 @@ def record(cfg: RecordConfig) -> LeRobotDataset:
     with VideoEncodingManager(dataset):
         recorded_episodes = 0
         while recorded_episodes < cfg.dataset.num_episodes and not events["stop_recording"]:
-            log_say(f"Recording episode {dataset.num_episodes}", cfg.play_sounds)
+            log_state(f"Recording episode {dataset.num_episodes}", "green", cfg.play_sounds)
             record_loop(
                 robot=robot,
                 events=events,
@@ -355,10 +368,10 @@ def record(cfg: RecordConfig) -> LeRobotDataset:
 
             # Execute a few seconds without recording to give time to manually reset the environment
             # Skip reset for the last episode to be recorded
-            if not events["stop_recording"] and (
+            if not events["stop_recording"] and not events["save_now"] and (
                 (recorded_episodes < cfg.dataset.num_episodes - 1) or events["rerecord_episode"]
             ):
-                log_say("Reset the environment", cfg.play_sounds)
+                log_state("Reset the environment", "cyan", cfg.play_sounds)
                 record_loop(
                     robot=robot,
                     events=events,
@@ -370,16 +383,22 @@ def record(cfg: RecordConfig) -> LeRobotDataset:
                 )
 
             if events["rerecord_episode"]:
-                log_say("Re-record episode", cfg.play_sounds)
+                log_state("Re-record episode", "red", cfg.play_sounds)
                 events["rerecord_episode"] = False
                 events["exit_early"] = False
                 dataset.clear_episode_buffer()
                 continue
 
+            if events["stop_recording"]:
+                dataset.clear_episode_buffer()
+                break
+
             dataset.save_episode()
+            log_state(f"Saved episode {dataset.num_episodes - 1}", "yellow", cfg.play_sounds)
+            events["save_now"] = False
             recorded_episodes += 1
 
-    log_say("Stop recording", cfg.play_sounds, blocking=True)
+    log_state("Stop recording", "red", cfg.play_sounds, blocking=True)
 
     robot.disconnect()
     if teleop is not None:
@@ -391,7 +410,7 @@ def record(cfg: RecordConfig) -> LeRobotDataset:
     if cfg.dataset.push_to_hub:
         dataset.push_to_hub(tags=cfg.dataset.tags, private=cfg.dataset.private)
 
-    log_say("Exiting", cfg.play_sounds)
+    log_state("Exiting", "cyan", cfg.play_sounds)
     return dataset
 
 

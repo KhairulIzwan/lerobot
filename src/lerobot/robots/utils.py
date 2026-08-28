@@ -99,14 +99,21 @@ def ensure_safe_goal_position(
         safe_goal_positions[key] = safe_goal_pos
         if abs(safe_goal_pos - goal_pos) > 1e-4:
             warnings_dict[key] = {
+                "present_pos": present_pos,
                 "original goal_pos": goal_pos,
                 "safe goal_pos": safe_goal_pos,
+                "max_delta": max_diff,
             }
 
     if warnings_dict:
-        logging.warning(
-            "Relative goal position magnitude had to be clamped to be safe.\n"
-            f"{pformat(warnings_dict, indent=4)}"
-        )
+        for key, payload in warnings_dict.items():
+            logging.warning(
+                "Safety clamp on %s: present=%.3f, leader_target=%.3f, follower_target=%.3f, cap=%.3f",
+                key,
+                payload["present_pos"],
+                payload["original goal_pos"],
+                payload["safe goal_pos"],
+                payload["max_delta"],
+            )
 
     return safe_goal_positions

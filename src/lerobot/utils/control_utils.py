@@ -18,6 +18,8 @@
 
 
 import logging
+import select
+import sys
 import traceback
 from contextlib import nullcontext
 from copy import copy
@@ -143,11 +145,15 @@ def init_keyboard_listener():
     events["exit_early"] = False
     events["rerecord_episode"] = False
     events["stop_recording"] = False
+    events["save_now"] = False
+    events["headless"] = False
 
     if is_headless():
         logging.warning(
-            "Headless environment detected. On-screen cameras display and keyboard inputs will not be available."
+            "Headless environment detected. Camera preview and global keyboard shortcuts are unavailable. "
+            "Use terminal commands: s + Enter save, r + Enter redo, q + Enter stop."
         )
+        events["headless"] = True
         listener = None
         return listener, events
 
@@ -174,6 +180,29 @@ def init_keyboard_listener():
     listener.start()
 
     return listener, events
+
+
+def poll_headless_command(events):
+    if not events["headless"] or not sys.stdin.isatty():
+        return
+
+    ready, _, _ = select.select([sys.stdin], [], [], 0)
+    if not ready:
+        return
+
+    command = sys.stdin.readline().strip().lower()
+    if command == "s":
+        logging.info(colored("Save requested. Finishing the current episode.", "yellow"))
+        events["save_now"] = True
+        events["exit_early"] = True
+    elif command == "r":
+        logging.info(colored("Redo requested. Discarding the current episode.", "red"))
+        events["rerecord_episode"] = True
+        events["exit_early"] = True
+    elif command == "q":
+        logging.info(colored("Stop requested. Discarding the unfinished episode.", "red"))
+        events["stop_recording"] = True
+        events["exit_early"] = True
 
 
 def sanity_check_dataset_name(repo_id, policy_cfg):
